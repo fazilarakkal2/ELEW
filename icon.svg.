@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#25d366"/>
+      <stop offset="100%" stop-color="#1da851"/>
+    </linearGradient>
+  </defs>
+  <!-- Rounded App Background -->
+  <rect width="512" height="512" rx="115" fill="url(#bg)"/>
+  <!-- Chat Bubble Shape -->
+  <path d="M256 104c-88.36 0-160 63.84-160 142.6 0 38.2 16.92 72.9 44.52 98.48L124 408l69.64-27.86c19.6 5.98 40.66 9.06 62.36 9.06 88.36 0 160-63.84 160-142.6S344.36 104 256 104z" fill="#ffffff"/>
+  <!-- Bold 'F' Monogram -->
+  <text x="256" y="302" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="168" font-weight="800" fill="#1da851">F</text>
+</svg>
