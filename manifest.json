@@ -1,6 +1,7 @@
 {
   "name": "Faz",
   "short_name": "Faz",
+  "description": "Chat and call your friends.",
   "start_url": "/ELEW/",
   "scope": "/ELEW/",
   "display": "standalone",
