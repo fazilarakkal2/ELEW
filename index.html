@@ -1228,11 +1228,17 @@ applyTheme();
 sysDark.addEventListener('change',()=>{if(themeMode()==='auto')applyTheme()});
 
 // ---------- Storage & Media helpers ----------
+const CLOUD_NAME="p5zfg9dp",UPLOAD_PRESET="faz_upload";
 async function uploadBlob(path,blob,contentType){
-  const sRef=ref(storage,path);
-  await uploadBytes(sRef,blob,contentType?{contentType}:undefined);
-  const url=await getDownloadURL(sRef);
-  return {url,path};
+  const type=(contentType||blob.type||'application/octet-stream');
+  const ext=(type.split('/')[1]||'bin').split(';')[0].replace('x-','');
+  const form=new FormData();
+  form.append('file',blob,'faz_upload.'+ext);
+  form.append('upload_preset',UPLOAD_PRESET);
+  const res=await fetch('https://api.cloudinary.com/v1_1/'+CLOUD_NAME+'/auto/upload',{method:'POST',body:form});
+  const data=await res.json();
+  if(!data.secure_url)throw new Error((data.error&&data.error.message)||'Upload failed');
+  return {url:data.secure_url,path:''};
 }
 function canvasToBlob(canvas,type='image/jpeg',quality=0.75){
   return new Promise((resolve,reject)=>{
