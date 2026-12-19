@@ -1806,7 +1806,10 @@ $('schOk').onclick=async()=>{
 };
 
 // Instant Photo Upload to Firebase Storage
-$('photo').onclick=()=>$('file').click();
+$('photo').onclick=()=>{if(peer)$('photoMenu').hidden=false};
+$('phCam').onclick=()=>{$('photoMenu').hidden=true;$('fileCam').click()};
+$('phGal').onclick=()=>{$('photoMenu').hidden=true;$('file').click()};
+$('phNo').onclick=()=>{$('photoMenu').hidden=true};
 $('file').onchange=async e=>{
   const f=e.target.files[0];e.target.value='';if(!f||!peer)return;
   try{
@@ -1816,6 +1819,7 @@ $('file').onchange=async e=>{
     await sendMsg({image:up.url,mediaPaths:[up.path]});
   }catch(err){alert('Photo upload failed: '+(err.message||err))}
 };
+  $('fileCam').onchange=$('file').onchange;
 
 // Share Current GPS Location
 $('locBtn').onclick=()=>{
