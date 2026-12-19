@@ -1947,7 +1947,18 @@ $('sDelGo').onclick=async()=>{
 };
 
 // ---------- Voice + video calls ----------
-const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'}]};
+const ICE={iceServers:[
+  {urls:'stun:stun.l.google.com:19302'},
+  {
+    urls:[
+      'turn:openrelay.metered.ca:80',
+      'turn:openrelay.metered.ca:443',
+      'turns:openrelay.metered.ca:443?transport=tcp'
+    ],
+    username:'openrelayproject',
+    credential:'openrelayproject'
+  }
+]};
 let pc,stream,callRef,role,seen=0,unsubCall,ringing=false,inc,micMuted=false,camOff=false,callTimer;
 async function media(video){
   stream=await navigator.mediaDevices.getUserMedia({audio:true,video:video?{facingMode:'user'}:false});
@@ -1958,7 +1969,12 @@ async function media(video){
   pc=new RTCPeerConnection(ICE);seen=0;
   stream.getTracks().forEach(t=>pc.addTrack(t,stream));
   pc.ontrack=e=>{$('remote').srcObject=e.streams[0]};
-  pc.onconnectionstatechange=()=>{if(['failed','closed'].includes(pc.connectionState))endCall()};
+  pc.onconnectionstatechange=()=>{
+    if(pc.connectionState==='failed'){
+      alert('Call could not connect. Try another network; some networks require a TURN relay server.');
+      endCall();
+    }else if(pc.connectionState==='closed')endCall();
+  };
 }
 $('muteCallBtn').onclick=()=>{
   if(!stream)return;
