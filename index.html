@@ -1232,39 +1232,7 @@ function applyTheme(){
   });
 }
 applyTheme();
-sysDark.addEventListener('change',()=>{if(themeMode()==='auto')<input type="file" id="fileInput" accept="image/*">
-<button onclick="uploadImage()">Upload</button>
-<img id="preview" width="200">
-
-<script type="module">
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getStorage, ref, uploadBytes, getDownloadURL }
-  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
-
-const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT.firebaseapp.com",
-  projectId: "YOUR_PROJECT",
-  storageBucket: "YOUR_PROJECT.appspot.com",
-  messagingSenderId: "YOUR_ID",
-  appId: "YOUR_APP_ID"
-};
-
-const app = initializeApp(firebaseConfig);
-const storage = getStorage(app);
-
-window.uploadImage = async function () {
-  const file = document.getElementById("fileInput").files[0];
-  if (!file) return alert("Choose an image first");
-
-  const fileRef = ref(storage, "images/" + Date.now() + "_" + file.name);
-  await uploadBytes(fileRef, file);
-  const url = await getDownloadURL(fileRef);
-
-  document.getElementById("preview").src = url;
-  console.log("Saved URL:", url); // use this URL where the Cloudinary URL was
-};
-</script>
+sysDark.addEventListener('change',()=>{if(themeMode()==='auto')applyTheme()});
 // ---------- Small helpers ----------
 function avatar(p,name,s){
   const e=document.createElement(p?'img':'span');e.className='av';e.style.width=e.style.height=s+'px';
