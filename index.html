@@ -934,7 +934,34 @@ button.ghost { background: transparent; color: var(--acc); padding: 8px; font-we
       <button id="sPic">Change picture</button>
       <input id="sFile" type="file" accept="image/*" hidden>
     </div>
+    <b>Chat Management</b>
+    <div class="set-actions">
+      <button type="button" id="sShowArchBtn">📦 Archived Chats</button>
+      <button type="button" id="sArchAllBtn">Archive All</button>
+    </div>
+    <div class="set-actions">
+      <button type="button" id="sBackupBtn">⬇ Backup Chats</button>
+      <button type="button" id="sRestoreBtn">⬆ Restore Backup</button>
+      <input id="sRestoreFile" type="file" accept=".json" hidden>
+    </div>
+    <label class="chk"><input type="checkbox" id="sKeepArch"> Keep chats archived when new message arrives</label>
+    <button type="button" class="end" id="sClearAllBtn">Clear All Chats</button>
 
+    <b>Fake PIN (Opens empty chat list)</b>
+    <div style="display:flex;gap:6px">
+      <input id="sFakePin" type="password" inputmode="numeric" maxlength="4" placeholder="4-digit Fake PIN">
+      <button id="sFakePinSave" style="flex:none">Save</button>
+      <button id="sFakePinClear" class="ghost" style="flex:none;color:var(--red)">Off</button>
+    </div>
+
+    <b>Driving / Voice &amp; Translate</b>
+    <label class="chk"><input type="checkbox" id="sReadAloud"> Read new messages aloud</label>
+    <label class="chk"><input type="checkbox" id="sVoiceReply"> Voice reply only mode (mic auto-send)</label>
+    <select id="sTransLang">
+      <option value="en">Tap-to-translate: English</option>
+      <option value="ml">Tap-to-translate: Malayalam (മലയാളം)</option>
+      <option value="ar">Tap-to-translate: Arabic (العربية)</option>
+    </select>
     <b>Quick Tools</b>
     <div class="set-actions">
       <button type="button" id="starListBtn">★ Starred Messages</button>
