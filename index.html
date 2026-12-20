@@ -2263,6 +2263,86 @@ $('vid').onclick=()=>startCall(true);
   $('txt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();doSend()}};
   onLeaveChat=()=>{replyTo=null;editing=null;showBar()};
 })();
+  // ---------- Call ringtone (incoming) + ringback (outgoing) ----------
+(()=>{
+const wavUrl=(segs,vol)=>{
+  const sr=11025;let n=0;
+  segs.forEach(s=>{n+=Math.round(s.d*sr)});
+  const buf=new ArrayBuffer(44+n*2),v=new DataView(buf);
+  const w=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
+  w(0,'RIFF');v.setUint32(4,36+n*2,true);w(8,'WAVE');w(12,'fmt ');
+  v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+  v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);
+  w(36,'data');v.setUint32(40,n*2,true);
+  let p=44;
+  segs.forEach(s=>{
+    const m=Math.round(s.d*sr);
+    for(let i=0;i<m;i++){
+      let x=0;
+      if(s.f){
+        const t=i/sr,fade=Math.min(1,i/200,(m-i)/200);
+        s.f.forEach(fr=>{x+=Math.sin(2*Math.PI*fr*t)});
+        x=x/s.f.length*vol*fade;
+      }
+      v.setInt16(p,Math.max(-1,Math.min(1,x))*32767,true);p+=2;
+    }
+  });
+  return URL.createObjectURL(new Blob([buf],{type:'audio/wav'}));
+};
+
+const ring=new Audio(wavUrl([{f:[440,480],d:0.4},{f:null,d:0.2},{f:[440,480],d:0.4},{f:null,d:2.0}],0.9));
+ring.loop=true;ring.preload='auto';
+const back=new Audio(wavUrl([{f:[425],d:1.0},{f:null,d:3.0}],0.35));
+back.loop=true;back.preload='auto';
+
+// Browsers only allow sound after the first tap on the page, so unlock both sounds on the first touch.
+let unlocked=false;
+const unlock=()=>{
+  if(unlocked)return;
+  unlocked=true;
+  [ring,back].forEach(a=>{
+    a.muted=true;
+    const p=a.play();
+    if(p&&p.then)p.then(()=>{a.pause();a.currentTime=0;a.muted=false}).catch(()=>{a.muted=false});
+    else a.muted=false;
+  });
+};
+['pointerdown','touchend','click','keydown'].forEach(ev=>document.addEventListener(ev,unlock,true));
+
+// Incoming call: ring + vibrate while the "is calling you" screen is open
+let ringOn=false,vib=null;
+const buzz=()=>{try{if(navigator.vibrate)navigator.vibrate([500,250,500])}catch{}};
+const startRing=()=>{
+  try{ring.currentTime=0;const p=ring.play();if(p&&p.catch)p.catch(()=>{})}catch{}
+  buzz();vib=setInterval(buzz,3000);
+};
+const stopRing=()=>{
+  try{ring.pause();ring.currentTime=0}catch{}
+  clearInterval(vib);vib=null;
+  try{if(navigator.vibrate)navigator.vibrate(0)}catch{}
+};
+const incEl=$('incoming');
+new MutationObserver(()=>{
+  if(!incEl.hidden&&!ringOn){ringOn=true;startRing()}
+  else if(incEl.hidden&&ringOn){ringOn=false;stopRing()}
+}).observe(incEl,{attributes:true,attributeFilter:['hidden']});
+
+// Outgoing call: soft ringback tone until the other person answers
+const callEl=$('call');
+let backTimer=null;
+const stopBack=()=>{
+  clearInterval(backTimer);backTimer=null;
+  try{back.pause();back.currentTime=0}catch{}
+};
+const startBack=()=>{
+  try{back.currentTime=0;const p=back.play();if(p&&p.catch)p.catch(()=>{})}catch{}
+  backTimer=setInterval(()=>{if(callEl.hidden||!pc||pc.remoteDescription)stopBack()},400);
+};
+new MutationObserver(()=>{
+  if(callEl.hidden){stopBack();return}
+  setTimeout(()=>{if(!callEl.hidden&&role==='caller'&&!backTimer)startBack()},300);
+}).observe(callEl,{attributes:true,attributeFilter:['hidden']});
+})();
 </script>
 </body>
 </html>
