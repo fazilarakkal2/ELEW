@@ -1975,6 +1975,7 @@ $('sDelGo').onclick=async()=>{
     await deleteUser(auth.currentUser);
   }catch(x){sm((x.code||x.message).replace('auth/',''))}
 };
+  
 // ---------- Voice + video calls (WebRTC, signalling through Firestore) ----------
 const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'}]};
 let pc,stream,callRef,role,seen=0,unsubCall,ringing=false,inc;
