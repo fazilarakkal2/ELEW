@@ -2343,6 +2343,442 @@ new MutationObserver(()=>{
   setTimeout(()=>{if(!callEl.hidden&&role==='caller'&&!backTimer)startBack()},300);
 }).observe(callEl,{attributes:true,attributeFilter:['hidden']});
 })();
+  // ---------- Faz extras v2: connects your Settings buttons + quick replies, export, translate, read aloud, tools ----------
+(()=>{
+const safe=(n,f)=>{try{f()}catch(e){console.error('Faz extra failed: '+n,e)}};
+const el=(tag,txt,cls)=>{const x=document.createElement(tag);if(txt)x.textContent=txt;if(cls)x.className=cls;return x};
+const guess=t=>/[\u0D00-\u0D7F]/.test(t)?'ml':/[\u0600-\u06FF]/.test(t)?'ar':'en';
+const nameOfC=uid=>{const c=cData[uid];return c?((c.u?c.u.username:c.name)||'friend'):'friend'};
+const flag=k=>getPref(k,'')==='1';
+
+async function saveFile(name,blob){
+  try{
+    const f=new File([blob],name,{type:blob.type});
+    if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:name});return}
+  }catch(e){if(e&&e.name==='AbortError')return}
+  const u=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=u;a.download=name;document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(u),30000);
+}
+function speak(t){
+  try{
+    speechSynthesis.cancel();
+    const u=new SpeechSynthesisUtterance(t),g=guess(t);
+    u.lang=g==='ml'?'ml-IN':g==='ar'?'ar-SA':'en-US';
+    speechSynthesis.speak(u);
+  }catch{}
+}
+async function translate(t,to){
+  const from=guess(t);
+  if(from===to)return 'This message is already in that language.';
+  const lim=from==='en'?450:150;
+  const r=await fetch('https://api.mymemory.translated.net/get?q='+encodeURIComponent(t.slice(0,lim))+'&langpair='+from+'|'+to);
+  const j=await r.json();
+  const x=j&&j.responseData&&j.responseData.translatedText;
+  if(!x)throw new Error('No translation');
+  return x;
+}
+async function chatText(uid){
+  const nm=nameOfC(uid),now=Date.now(),rows=[];
+  const s=await getDocs(query(collection(db,'chats',cid(me,uid),'messages'),orderBy('t')));
+  s.forEach(d=>{
+    const m=d.data(),at=m.at||(m.t?m.t.toMillis():0);
+    if(m.from!==me&&at>now)return;
+    let b=m.text||'';
+    if(m.image)b+=(b?' ':'')+'[photo]';
+    if(m.audio)b+=(b?' ':'')+'[voice message]';
+    if(m.video)b+=(b?' ':'')+'[video]';
+    if(m.loc)b+=(b?' ':'')+'[location '+m.loc.lat+','+m.loc.lng+']';
+    rows.push({at,line:'['+new Date(at).toLocaleString()+'] '+(m.from===me?'Me':'@'+nm)+': '+b});
+  });
+  rows.sort((a,b)=>a.at-b.at);
+  return rows.map(r=>r.line).join('\n');
+}
+async function backupJson(){
+  const chats={};
+  for(const uid of Object.keys(cData)){
+    const s=await getDocs(query(collection(db,'chats',cid(me,uid),'messages'),orderBy('t')));
+    const msgs=[];
+    s.forEach(d=>{
+      const m=d.data(),o={};
+      Object.keys(m).forEach(k=>{o[k]=(k==='t')?(m.t&&m.t.toMillis?m.t.toMillis():null):m[k]});
+      msgs.push({id:d.id,m:o});
+    });
+    chats[uid]={name:nameOfC(uid),messages:msgs};
+  }
+  return JSON.stringify({app:'faz',v:1,date:Date.now(),me,chats});
+}
+async function restoreJson(obj){
+  if(!obj||obj.app!=='faz'||!obj.chats)throw new Error('This is not a Faz backup file.');
+  if(obj.me!==me)throw new Error('This backup belongs to a different account.');
+  const {Timestamp}=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js');
+  let ok=0,bad=0;
+  for(const uid of Object.keys(obj.chats)){
+    const c=obj.chats[uid];
+    try{await setDoc(doc(db,'users',me,'contacts',uid),{username:c.name||'friend'},{merge:true})}catch{}
+    for(const it of (c.messages||[])){
+      try{
+        const m=Object.assign({},it.m);
+        m.t=m.t?Timestamp.fromMillis(m.t):serverTimestamp();
+        await setDoc(doc(db,'chats',cid(me,uid),'messages',it.id),m);
+        ok++;
+      }catch{bad++}
+    }
+  }
+  return {ok,bad};
+}
+async function jpegOf(file,max){
+  const i=await loadImg(file),s=Math.min(1,max/Math.max(i.width,i.height));
+  const c=document.createElement('canvas');
+  c.width=Math.max(1,Math.round(i.width*s));c.height=Math.max(1,Math.round(i.height*s));
+  const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
+  x.drawImage(i,0,0,c.width,c.height);
+  const b=await new Promise(r=>c.toBlob(r,'image/jpeg',0.85));
+  if(!b)throw new Error('Could not process an image.');
+  return {data:new Uint8Array(await b.arrayBuffer()),w:c.width,h:c.height};
+}
+function makePdf(jpegs){
+  const enc=new TextEncoder(),parts=[],offs=[];let len=0;
+  const push=x=>{const b=typeof x==='string'?enc.encode(x):x;parts.push(b);len+=b.length};
+  const obj=(id,fn)=>{offs[id]=len;push(id+' 0 obj\n');fn();push('\nendobj\n')};
+  const n=jpegs.length;
+  push('%PDF-1.4\n');
+  obj(1,()=>push('<< /Type /Catalog /Pages 2 0 R >>'));
+  obj(2,()=>push('<< /Type /Pages /Kids ['+jpegs.map((_,i)=>(3+3*i)+' 0 R').join(' ')+'] /Count '+n+' >>'));
+  jpegs.forEach((j,i)=>{
+    const pid=3+3*i,cid2=4+3*i,iid=5+3*i,W=595,H=842,m=24;
+    const s=Math.min((W-2*m)/j.w,(H-2*m)/j.h),w=j.w*s,h=j.h*s,x=(W-w)/2,y=(H-h)/2;
+    const cs='q '+w.toFixed(2)+' 0 0 '+h.toFixed(2)+' '+x.toFixed(2)+' '+y.toFixed(2)+' cm /Im0 Do Q';
+    obj(pid,()=>push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+W+' '+H+'] /Resources << /XObject << /Im0 '+iid+' 0 R >> >> /Contents '+cid2+' 0 R >>'));
+    obj(cid2,()=>push('<< /Length '+cs.length+' >>\nstream\n'+cs+'\nendstream'));
+    obj(iid,()=>{
+      push('<< /Type /XObject /Subtype /Image /Width '+j.w+' /Height '+j.h+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+j.data.length+' >>\nstream\n');
+      push(j.data);push('\nendstream');
+    });
+  });
+  const total=3+3*n,xr=len;
+  push('xref\n0 '+total+'\n0000000000 65535 f \n');
+  for(let id=1;id<total;id++)push(String(offs[id]).padStart(10,'0')+' 00000 n \n');
+  push('trailer\n<< /Size '+total+' /Root 1 0 R >>\nstartxref\n'+xr+'\n%%EOF');
+  return new Blob(parts,{type:'application/pdf'});
+}
+
+// ---- Archive + fake PIN (chat list) ----
+let arch={},showArch=false,decoy=false,unsubArch=null;
+const baseT={};
+const archSet=async(uid,v)=>{try{await updateDoc(doc(db,'users',me,'contacts',uid),{archived:v})}catch{}};
+safe('archive',()=>{
+  const _dl=drawList;
+  const tog=el('button','','ghost');tog.type='button';
+  tog.style.cssText='width:100%;text-align:left;padding:8px 16px;border-radius:0;background:var(--panel);border-bottom:1px solid var(--line);font-size:14px';
+  tog.hidden=true;
+  tog.onclick=()=>{showArch=!showArch;drawList()};
+  $('contacts').before(tog);
+  drawList=function(){
+    if(!me)return _dl();
+    const real=cData,f={};
+    if(!decoy)Object.keys(real).forEach(id=>{if(!!arch[id]===showArch)f[id]=real[id]});
+    cData=f;
+    try{_dl()}finally{cData=real}
+    const ids=Object.keys(arch).filter(id=>real[id]);
+    tog.textContent=showArch?'← Back to chats':'📁 Archived chats ('+ids.length+')';
+    tog.hidden=decoy||(!showArch&&ids.length===0);
+    ids.forEach(id=>{
+      const c=real[id],t=c.lastTime||0;
+      if(!baseT[id]){baseT[id]=t;return}
+      if(t>baseT[id]){
+        baseT[id]=t;
+        if(!flag('faz-keeparch')&&!(c.lastText||'').startsWith('You: '))archSet(id,false);
+      }
+    });
+  };
+  onAuthStateChanged(auth,u=>{
+    unsubArch&&unsubArch();unsubArch=null;arch={};showArch=false;decoy=false;
+    if(!u)return;
+    unsubArch=onSnapshot(collection(db,'users',u.uid,'contacts'),s=>{
+      const a={},old=arch;
+      s.forEach(d=>{if(d.data().archived)a[d.id]=1});
+      arch=a;
+      Object.keys(a).forEach(id=>{if(!old[id])baseT[id]=(cData[id]&&cData[id].lastTime)||0});
+      Object.keys(old).forEach(id=>{if(!a[id])delete baseT[id]});
+      drawList();
+    },()=>{});
+  });
+  const ab=el('button','📁 Archive chat','sch-chip');ab.type='button';ab.style.width='100%';
+  ab.onclick=async()=>{
+    if(!peer)return;
+    await archSet(peer.uid,!arch[peer.uid]);
+    $('prof').hidden=true;
+  };
+  $('pClose').before(ab);
+  $('hinfo').addEventListener('click',()=>{if(peer)ab.textContent=arch[peer.uid]?'📁 Unarchive chat':'📁 Archive chat'});
+
+  // Fake PIN: type it in the search box (or in the lock screen) to show an empty chat list.
+  // Type your real Chat Lock PIN in the search box to come back. Restarting the app also resets it.
+  $('find').addEventListener('input',()=>{
+    const v=$('find').value.trim(),fake=getPref('faz-fakepin',''),real=String(myDoc.lockPin||'');
+    if(fake&&v===fake){decoy=true;$('find').value='';drawList()}
+    else if(decoy&&real&&v===real){decoy=false;$('find').value='';drawList()}
+  });
+  $('lockOk').addEventListener('click',e=>{
+    const fake=getPref('faz-fakepin','');
+    if(fake&&$('lockPinIn').value.trim()===fake){
+      e.stopImmediatePropagation();
+      pendingUnlockPeer=null;$('lockModal').hidden=true;decoy=true;drawList();
+    }
+  },true);
+});
+
+// ---- Settings buttons ----
+safe('settings',()=>{
+  const chk=(id,key,on)=>{
+    const x=$(id);if(!x)return;
+    x.checked=flag(key);
+    x.onchange=()=>{setPref(key,x.checked?'1':'');if(on)on()};
+  };
+  $('sShowArchBtn').onclick=()=>{showArch=true;show('list');drawList()};
+  $('sArchAllBtn').onclick=async()=>{
+    if(!confirm('Archive ALL chats?'))return;
+    sm('Archiving...');
+    await Promise.all(Object.keys(cData).map(id=>archSet(id,true)));
+    sm('All chats archived.');
+  };
+  chk('sKeepArch','faz-keeparch');
+
+  $('sBackupBtn').onclick=async()=>{
+    const b=$('sBackupBtn');b.disabled=true;sm('Preparing backup...');
+    try{
+      await saveFile('faz-backup-'+new Date().toISOString().slice(0,10)+'.json',new Blob([await backupJson()],{type:'application/json'}));
+      sm('Backup ready.');
+    }catch(e){sm('Backup failed: '+(e.message||e))}
+    b.disabled=false;
+  };
+  $('sRestoreBtn').onclick=()=>$('sRestoreFile').click();
+  $('sRestoreFile').onchange=async e=>{
+    const f=e.target.files[0];e.target.value='';if(!f)return;
+    sm('Restoring...');
+    try{
+      const r=await restoreJson(JSON.parse(await f.text()));
+      sm('Restored '+r.ok+' messages. Skipped '+r.bad+' (already there or not allowed).');
+    }catch(x){sm('Restore failed: '+(x.message||x))}
+  };
+
+  $('sClearAllBtn').onclick=async()=>{
+    if(!confirm('Delete ALL YOUR messages in ALL chats? Your friends\' messages stay. This cannot be undone.'))return;
+    if(!confirm('Really delete? Make a backup first if you are not sure.'))return;
+    const b=$('sClearAllBtn');b.disabled=true;sm('Deleting...');
+    let n=0;
+    try{
+      for(const uid of Object.keys(cData)){
+        const s=await getDocs(query(collection(db,'chats',cid(me,uid),'messages'),where('from','==',me)));
+        for(const d of s.docs){try{await deleteDoc(d.ref);n++}catch{}}
+      }
+      sm('Deleted '+n+' of your messages.');
+    }catch(e){sm('Could not clear: '+(e.message||e))}
+    b.disabled=false;
+  };
+
+  $('sFakePin').value=getPref('faz-fakepin','');
+  $('sFakePinSave').onclick=()=>{
+    const p=$('sFakePin').value.trim();
+    if(!/^\d{4}$/.test(p))return sm('Enter a 4-digit number.');
+    if(p===String(myDoc.lockPin||''))return sm('Fake PIN must be different from your real PIN.');
+    setPref('faz-fakepin',p);sm('Fake PIN saved. Type it in the chat search box to show an empty list.');
+  };
+  $('sFakePinClear').onclick=()=>{setPref('faz-fakepin','');$('sFakePin').value='';sm('Fake PIN removed.')};
+
+  let seenIds=new Set(),seenPeer=null;
+  const applyDrive=()=>document.body.classList.toggle('drive',flag('faz-voice'));
+  chk('sReadAloud','faz-read');
+  chk('sVoiceReply','faz-voice',applyDrive);
+  applyDrive();
+  $('sTransLang').value=getPref('faz-translang','en');
+  $('sTransLang').onchange=()=>setPref('faz-translang',$('sTransLang').value);
+
+  // 🚗 quick switch in the chat bar: turns read-aloud and voice-reply mode on or off together
+  const css=el('style');
+  css.textContent='body.drive .compose-ios>:not(#micBtn){display:none!important}body.drive #micBtn{flex:1;width:auto;height:64px;border-radius:32px}body.drive #qrBar{display:none!important}#driveBtn.on{background:var(--acc);color:#fff}';
+  document.head.append(css);
+  const b=el('button','🚗','icon-circle');b.type='button';b.id='driveBtn';b.setAttribute('aria-label','Driving mode');
+  const sync2=()=>{
+    const on=flag('faz-read')||flag('faz-voice');
+    b.classList.toggle('on',on);
+    $('sReadAloud').checked=flag('faz-read');$('sVoiceReply').checked=flag('faz-voice');
+    applyDrive();
+  };
+  b.onclick=()=>{
+    const on=flag('faz-read')||flag('faz-voice');
+    setPref('faz-read',on?'':'1');setPref('faz-voice',on?'':'1');
+    try{if(!on)speechSynthesis.speak(new SpeechSynthesisUtterance(''));else speechSynthesis.cancel()}catch{}
+    seenPeer=null;sync2();
+  };
+  $('callDropBtn').before(b);
+  sync2();
+  $('sReadAloud').addEventListener('change',()=>{seenPeer=null;sync2()});
+  $('sVoiceReply').addEventListener('change',sync2);
+
+  setInterval(()=>{
+    if(!flag('faz-read')||!peer||!lastSnap||$('chat').hidden)return;
+    const now=Date.now(),fresh=[];
+    let first=false;
+    if(seenPeer!==peer.uid){seenIds=new Set();first=true;seenPeer=peer.uid}
+    lastSnap.forEach(d=>{
+      if(seenIds.has(d.id))return;
+      seenIds.add(d.id);
+      const m=d.data();
+      if(!first&&m.from!==me&&m.text&&(m.at||0)<=now)fresh.push(m.text);
+    });
+    if(fresh.length)speak(fresh.join('. '));
+  },1500);
+});
+
+// ---- Quick replies ----
+safe('quick replies',()=>{
+  const DEF=['On my way 🚗','I am driving, will call you later','OK 👍','Thank you','Call me please','Busy now, talk later'];
+  const load=()=>{try{const a=JSON.parse(getPref('faz-qr','null'));if(Array.isArray(a)&&a.length)return a}catch{}return DEF};
+  const save=a=>setPref('faz-qr',JSON.stringify(a));
+  const chipCss='flex:none;white-space:nowrap';
+  const bar=el('div');bar.id='qrBar';bar.hidden=true;
+  bar.style.cssText='display:flex;gap:6px;overflow-x:auto;padding:8px 10px;background:var(--panel);border-top:1px solid var(--line);flex:none';
+  const box=el('div');box.hidden=true;
+  box.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.58);z-index:10;display:flex;align-items:center;justify-content:center;padding:20px';
+  const card=el('div',null,'card');
+  const hint=el('div','One reply per line. Tap a reply in the chat to send it.');
+  hint.style.cssText='color:var(--mute);font-size:13px';
+  const ta=el('textarea');ta.rows=7;
+  const row=el('div');row.style.cssText='display:flex;gap:10px;justify-content:flex-end';
+  const reset=el('button','Reset','ghost'),cancel=el('button','Cancel','ghost'),ok=el('button','Save');
+  [reset,cancel,ok].forEach(b=>b.type='button');
+  row.append(reset,cancel,ok);card.append(el('b','Quick replies'),hint,ta,row);box.append(card);
+  function draw(){
+    bar.innerHTML='';
+    load().forEach(t=>{
+      const b=el('button',t,'sch-chip');b.type='button';b.style.cssText=chipCss;
+      b.onclick=()=>{if(!peer)return;sendMsg({text:t});bar.hidden=true};
+      bar.append(b);
+    });
+    const ed=el('button','✎ Edit','sch-chip');ed.type='button';ed.style.cssText=chipCss;
+    ed.onclick=()=>{ta.value=load().join('\n');box.hidden=false};
+    bar.append(ed);
+  }
+  reset.onclick=()=>{ta.value=DEF.join('\n')};
+  cancel.onclick=()=>{box.hidden=true};
+  ok.onclick=()=>{
+    const lines=ta.value.split('\n').map(s=>s.trim()).filter(Boolean).slice(0,12).map(s=>s.slice(0,200));
+    save(lines.length?lines:DEF);draw();box.hidden=true;
+  };
+  const btn=el('button','⚡','pill-icon-btn');btn.type='button';btn.id='qrBtn';btn.setAttribute('aria-label','Quick replies');
+  btn.onclick=e=>{e.preventDefault();bar.hidden=!bar.hidden};
+  $('schedPillBtn').before(btn);
+  document.querySelector('.compose-ios').before(bar);
+  document.body.append(box);
+  $('back').addEventListener('click',()=>{bar.hidden=true});
+  draw();
+});
+
+// ---- Export one chat (friend profile) ----
+safe('export',()=>{
+  const ex=el('button','⬇ Export this chat (text)','sch-chip');ex.type='button';ex.style.width='100%';
+  ex.onclick=async()=>{
+    if(!peer)return;
+    ex.disabled=true;
+    try{
+      const t=await chatText(peer.uid);
+      await saveFile('faz-chat-'+nameOfC(peer.uid)+'.txt',new Blob([t||'(empty chat)'],{type:'text/plain'}));
+    }catch(e){alert('Export failed: '+(e.message||e))}
+    ex.disabled=false;
+  };
+  $('pClose').before(ex);
+});
+
+// ---- Tap a message: translate + read aloud ----
+safe('translate',()=>{
+  let cur=null;
+  const row=el('div');row.style.cssText='display:flex;gap:6px;flex-wrap:wrap';
+  const tb=el('button','🌐 Translate','sch-chip');tb.type='button';
+  tb.onclick=async()=>{
+    if(!cur||!cur.text)return;
+    $('actBox').hidden=true;
+    try{alert('🌐 '+await translate(cur.text,getPref('faz-translang','en')))}
+    catch{alert('Translation is not available right now. Check your internet and try again.')}
+  };
+  const rd=el('button','🔊 Read aloud','sch-chip');rd.type='button';
+  rd.onclick=()=>{if(cur&&cur.text){$('actBox').hidden=true;speak(cur.text)}};
+  row.append(tb,rd);
+  $('aClose').before(row);
+  const oa=window.openAct;
+  window.openAct=(d,m,mine,pending)=>{cur=m;row.hidden=!(m&&m.text)||!!pending;oa(d,m,mine,pending)};
+});
+
+// ---- Better call quality + low-data mode ----
+safe('calls',()=>{
+  media=async function(video){
+    const low=flag('faz-low');
+    stream=await navigator.mediaDevices.getUserMedia({
+      audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},
+      video:video?{facingMode:'user',width:{ideal:low?320:640},height:{ideal:low?240:480},frameRate:{ideal:low?12:24}}:false
+    });
+    micMuted=false;camOff=false;
+    $('muteCallBtn').textContent='Mute';
+    $('camCallBtn').hidden=!video;$('camCallBtn').textContent='Cam Off';
+    $('local').srcObject=stream;$('local').hidden=!video;$('call').hidden=false;
+    pc=new RTCPeerConnection(ICE);seen=0;
+    stream.getTracks().forEach(t=>pc.addTrack(t,stream));
+    pc.ontrack=e=>{$('remote').srcObject=e.streams[0]};
+    pc.onconnectionstatechange=()=>{if(['failed','closed'].includes(pc.connectionState))endCall()};
+  };
+});
+
+// ---- Settings tools: convert image, photos to PDF, low-data calls ----
+safe('tools',()=>{
+  const holder=$('sMsg').parentElement,end=$('sMsg');
+  const add=x=>holder.insertBefore(x,end);
+  add(el('b','Tools'));
+
+  const row=el('div');row.style.cssText='display:flex;gap:6px';
+  const sel=el('select');
+  [['jpg','JPG'],['png','PNG'],['webp','WebP']].forEach(([v,t])=>{const o=el('option',t);o.value=v;sel.append(o)});
+  const cb=el('button','🖼 Convert image');cb.type='button';cb.style.flex='none';
+  const ci=el('input');ci.type='file';ci.accept='image/*';ci.hidden=true;
+  cb.onclick=()=>ci.click();
+  ci.onchange=async e=>{
+    const f=e.target.files[0];e.target.value='';if(!f)return;
+    try{
+      const fm=sel.value,mime=fm==='png'?'image/png':fm==='webp'?'image/webp':'image/jpeg';
+      const i=await loadImg(f),s=Math.min(1,4096/Math.max(i.width,i.height));
+      const c=document.createElement('canvas');c.width=Math.round(i.width*s);c.height=Math.round(i.height*s);
+      const x=c.getContext('2d');
+      if(mime==='image/jpeg'){x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height)}
+      x.drawImage(i,0,0,c.width,c.height);
+      const b=await new Promise(r=>c.toBlob(r,mime,0.92));
+      if(!b||b.type!==mime)throw new Error('This format is not supported on this phone.');
+      await saveFile('faz-image.'+fm,b);sm('Image converted.');
+    }catch(x){sm(x.message)}
+  };
+  row.append(sel,cb,ci);add(row);
+
+  const pb=el('button','📄 Make PDF from photos');pb.type='button';
+  const pi=el('input');pi.type='file';pi.accept='image/*';pi.multiple=true;pi.hidden=true;
+  pb.onclick=()=>pi.click();
+  pi.onchange=async e=>{
+    const files=Array.from(e.target.files).slice(0,12);e.target.value='';if(!files.length)return;
+    pb.disabled=true;sm('Making PDF...');
+    try{
+      const pages=[];
+      for(const f of files)pages.push(await jpegOf(f,1800));
+      await saveFile('faz-photos.pdf',makePdf(pages));sm('PDF ready ('+pages.length+' pages).');
+    }catch(x){sm(x.message)}
+    pb.disabled=false;
+  };
+  add(pb);add(pi);
+
+  const lab=el('label',null,'chk');
+  const cbx=el('input');cbx.type='checkbox';cbx.checked=flag('faz-low');
+  cbx.onchange=()=>setPref('faz-low',cbx.checked?'1':'');
+  lab.append(cbx,document.createTextNode(' Low-data calls (smaller video)'));
+  add(lab);
+});
+})();
 </script>
 </body>
 </html>
