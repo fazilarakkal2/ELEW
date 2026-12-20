@@ -1234,7 +1234,7 @@ function applyTheme(){
 applyTheme();
 sysDark.addEventListener('change',()=>{if(themeMode()==='auto')applyTheme()});
 // ---------- Small helpers ----------
-  async function uploadBlob(path,blob,contentType){
+  async function uploadBlob(path,blob,contentTypeold){
   const r=ref(storage,path);
   await uploadBytes(r,blob,{contentType:contentType||blob.type||'application/octet-stream'});
   const url=await getDownloadURL(r);
