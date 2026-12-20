@@ -1233,8 +1233,34 @@ function applyTheme(){
 }
 applyTheme();
 sysDark.addEventListener('change',()=>{if(themeMode()==='auto')applyTheme()});
-// ---------- Small helpers ----------
-  async function uploadBlob(path,blob,contentTypeold){
+// ---------- Small helpers ----------function blobToDataURL(b){
+  return new Promise((res,rej)=>{
+    const r=new FileReader();
+    r.onload=()=>res(r.result);
+    r.onerror=()=>rej(new Error('Could not read the file.'));
+    r.readAsDataURL(b);
+  });
+}
+async function shrinkImage(blob,limit){
+  let max=1400,q=0.72;
+  for(let n=0;n<8&&blob.size>limit;n++){
+    max=Math.round(max*0.75);q=Math.max(0.45,q-0.05);
+    blob=await resizeImageToBlob(blob,max,q);
+  }
+  if(blob.size>limit)throw new Error('This photo is too large.');
+  return blob;
+}
+async function uploadBlob(path,blob,contentType){
+  const type=contentType||blob.type||'';
+  if(type.startsWith('video/'))throw new Error('Videos need Firebase Storage (paid plan). Photos and voice notes work.');
+  let limit=680000;
+  if(path.includes('avatar'))limit=40000;
+  else if(path.includes('wallpaper'))limit=120000;
+  if(type.startsWith('image/'))blob=await shrinkImage(blob,limit);
+  else if(blob.size>limit)throw new Error('This voice note is too long. Keep it under about 2 minutes.');
+  return {url:await blobToDataURL(blob),path:''};
+}
+  async function uploadBlobOld(path,blob,contentType){
   const r=ref(storage,path);
   await uploadBytes(r,blob,{contentType:contentType||blob.type||'application/octet-stream'});
   const url=await getDownloadURL(r);
